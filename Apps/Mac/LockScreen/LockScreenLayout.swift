@@ -113,7 +113,15 @@ enum LockScreenLayout {
         // A few points inside: the name and the message of the lock screen come close to the picture.
         let area: CGRect = picture.insetBy(dx: 4, dy: 4)
         return elements
-            .filter { contentRoles.contains($0.role) && $0.frame.intersects(area) && !isPicture($0.frame, picture) }
+            .filter { element in
+                contentRoles.contains(element.role)
+                    && element.frame.intersects(area)
+                    && !isPicture(element.frame, picture)
+                    // Lines of text and buttons are lower than the picture. macOS 27 also lays an
+                    // invisible button over the whole login (1270 × 432 points on a 49" display),
+                    // which hid the wings for good.
+                    && element.frame.height < picture.height * 2
+            }
             .map(\.description)
     }
 
