@@ -29,6 +29,8 @@ final class AppModel {
     var alertMessage: String?
     /// Navigation from the main screen (its toolbar buttons, intrusion notifications).
     var path: [AppRoute] = []
+    /// Where the settings scroll to when they open, cleared once there.
+    var settingsAnchor: SettingsAnchor?
     /// The About sheet, opened from the toolbar of the main screen.
     var isAboutPresented: Bool = false
     /// The video of the first Locky, found in About (``LockyStoryView``). Presented from the main
@@ -1104,14 +1106,12 @@ final class AppModel {
         )
     }
 
-    /// The notification of a new version was opened: the settings show the version of the Mac, and
-    /// the update window opens on the Mac when it is within reach.
+    /// The notification of a new version was opened: the settings, at the version of the Mac and the
+    /// button that updates it.
     private func openMacUpdate() {
+        settingsAnchor = .macApp
         path = [.settings]
         Task { await loadMacReleases() }
-        if isConnected {
-            updateMac()
-        }
     }
 
     /// A version newer than the one on the Mac. A Mac that does not tell its version runs Locky

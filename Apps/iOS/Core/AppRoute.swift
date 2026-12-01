@@ -1,5 +1,11 @@
 import Foundation
 
+/// A place in the settings to scroll to when they open.
+enum SettingsAnchor: Hashable {
+    /// Locky on the Mac: its version and the button that updates it.
+    case macApp
+}
+
 /// Screens of the navigation stack: from the main screen, and below them.
 enum AppRoute: Hashable {
     case intrusions

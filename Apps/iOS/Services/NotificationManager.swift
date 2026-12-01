@@ -77,30 +77,46 @@ final class NotificationManager: NSObject {
     }
 }
 
+// The completion handlers are called on the main thread: UIKit updates the snapshot of the app
+// there. The async versions of these methods called them from another thread once done, and opening
+// a notification crashed Locky.
 extension NotificationManager: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        nonisolated(unsafe) let completion = completionHandler
+        DispatchQueue.main.async {
+            completion([.banner, .list, .sound])
+        }
     }
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
         let action: String = response.actionIdentifier
         let category: String = response.notification.request.content.categoryIdentifier
-        await MainActor.run {
-            if action == Action.unlock {
-                onUnlockAction?()
-            } else if category == Category.unlockRequest, action == UNNotificationDefaultActionIdentifier {
-                onUnlockRequestOpened?()
-            } else if category == Category.macUpdate, action == UNNotificationDefaultActionIdentifier {
-                onMacUpdateOpened?()
-            } else if category == Category.intrusion || category.isEmpty && action == UNNotificationDefaultActionIdentifier {
-                onIntrusionOpened?()
+        nonisolated(unsafe) let completion = completionHandler
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                self.open(action: action, category: category)
+                completion()
             }
+        }
+    }
+
+    private func open(action: String, category: String) {
+        if action == Action.unlock {
+            onUnlockAction?()
+        } else if category == Category.unlockRequest, action == UNNotificationDefaultActionIdentifier {
+            onUnlockRequestOpened?()
+        } else if category == Category.macUpdate, action == UNNotificationDefaultActionIdentifier {
+            onMacUpdateOpened?()
+        } else if category == Category.intrusion || category.isEmpty && action == UNNotificationDefaultActionIdentifier {
+            onIntrusionOpened?()
         }
     }
 }

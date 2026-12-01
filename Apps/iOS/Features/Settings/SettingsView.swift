@@ -8,111 +8,123 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var preferences = model.preferences
-        Form {
-            // What the Mac applies, changed even out of reach.
-            AutoLockSection()
+        ScrollViewReader { proxy in
+            Form {
+                // What the Mac applies, changed even out of reach.
+                AutoLockSection()
 
-            LockDistanceSection()
+                LockDistanceSection()
 
-            IntrusionSection()
+                IntrusionSection()
 
-            LockAnimationSection()
+                LockAnimationSection()
 
-            Section {
-                Toggle("Unlock automatically", systemImage: "wave.3.right", isOn: $preferences.unlockAutomatically)
-            } header: {
-                Text("Unlocking")
-            } footer: {
-                Text("Locky will automatically enter your password to unlock your Mac when you're close to it with your iPhone.")
-            }
-
-            UnlockButtonSection()
-
-            Section {
-                Toggle(
-                    String(localized: "Require \(BiometricGate.biometryName)"),
-                    systemImage: BiometricGate.biometrySymbol,
-                    isOn: $preferences.requireBiometrics
-                )
-            } footer: {
-                if let biometry = BiometricGate.biometry {
-                    Text("Locky will ask for \(biometry.name) before unlocking your Mac from your iPhone or from the lock screen of your Mac.")
-                } else {
-                    Text("Locky will ask you to authenticate before unlocking your Mac from your iPhone or from the lock screen of your Mac.")
+                Section {
+                    Toggle("Unlock automatically", systemImage: "wave.3.right", isOn: $preferences.unlockAutomatically)
+                } header: {
+                    Text("Unlocking")
+                } footer: {
+                    Text("Locky will automatically enter your password to unlock your Mac when you're close to it with your iPhone.")
                 }
-            }
 
-            Section {
-                Toggle("Unlock only from Apple Watch", systemImage: "applewatch", isOn: $preferences.unlockOnlyFromWatch)
-            } footer: {
-                Text("Your Mac will only be unlocked from the Locky app on your Apple Watch. Locking still works everywhere.")
-            }
+                UnlockButtonSection()
 
-            Section {
-                Toggle("Notifications", systemImage: "bell.badge", isOn: $preferences.notificationsEnabled)
-                NavigationLink {
-                    SoundThemePicker(selection: $preferences.soundTheme)
-                } label: {
-                    LabeledContent {
-                        Text(preferences.soundTheme.localizedName)
+                Section {
+                    Toggle(
+                        String(localized: "Require \(BiometricGate.biometryName)"),
+                        systemImage: BiometricGate.biometrySymbol,
+                        isOn: $preferences.requireBiometrics
+                    )
+                } footer: {
+                    if let biometry = BiometricGate.biometry {
+                        Text("Locky will ask for \(biometry.name) before unlocking your Mac from your iPhone or from the lock screen of your Mac.")
+                    } else {
+                        Text("Locky will ask you to authenticate before unlocking your Mac from your iPhone or from the lock screen of your Mac.")
+                    }
+                }
+
+                Section {
+                    Toggle("Unlock only from Apple Watch", systemImage: "applewatch", isOn: $preferences.unlockOnlyFromWatch)
+                } footer: {
+                    Text("Your Mac will only be unlocked from the Locky app on your Apple Watch. Locking still works everywhere.")
+                }
+
+                Section {
+                    Toggle("Notifications", systemImage: "bell.badge", isOn: $preferences.notificationsEnabled)
+                    NavigationLink {
+                        SoundThemePicker(selection: $preferences.soundTheme)
                     } label: {
-                        Label("Lock sound", systemImage: "speaker.wave.2")
+                        LabeledContent {
+                            Text(preferences.soundTheme.localizedName)
+                        } label: {
+                            Label("Lock sound", systemImage: "speaker.wave.2")
+                        }
+                    }
+                } footer: {
+                    Text("Locky will send you notifications when your Mac is locked or unlocked.")
+                }
+
+                Section {
+                    Toggle("Live Activity", systemImage: "platter.filled.bottom.iphone", isOn: $preferences.liveActivityEnabled)
+                } footer: {
+                    if model.areLiveActivitiesAllowed {
+                        Text("The distance to your Mac and its state on the Lock Screen and in the Dynamic Island, with the Locky button. iOS ends it after 8 hours: it starts again when you open Locky.")
+                    } else {
+                        Text("Live Activities are turned off for Locky in the Settings app.")
                     }
                 }
-            } footer: {
-                Text("Locky will send you notifications when your Mac is locked or unlocked.")
-            }
 
-            Section {
-                Toggle("Live Activity", systemImage: "platter.filled.bottom.iphone", isOn: $preferences.liveActivityEnabled)
-            } footer: {
-                if model.areLiveActivitiesAllowed {
-                    Text("The distance to your Mac and its state on the Lock Screen and in the Dynamic Island, with the Locky button. iOS ends it after 8 hours: it starts again when you open Locky.")
-                } else {
-                    Text("Live Activities are turned off for Locky in the Settings app.")
-                }
-            }
+                MacSection(isConfirmingUnpair: $isConfirmingUnpair)
 
-            MacSection(isConfirmingUnpair: $isConfirmingUnpair)
+                MacAppSection()
+                    .id(SettingsAnchor.macApp)
 
-            MacAppSection()
-
-            Section {
-                Link(destination: SupportMail.url(macStatus: model.macStatus)) {
-                    Label {
-                        Text("Contact support")
-                    } icon: {
-                        Image(systemName: "envelope")
-                            .foregroundStyle(Color.accentColor)
+                Section {
+                    Link(destination: SupportMail.url(macStatus: model.macStatus)) {
+                        Label {
+                            Text("Contact support")
+                        } icon: {
+                            Image(systemName: "envelope")
+                                .foregroundStyle(Color.accentColor)
+                        }
                     }
+                    // A link draws its title in the tint: primary like the other rows, the icon stays blue.
+                    .tint(.primary)
                 }
-                // A link draws its title in the tint: primary like the other rows, the icon stays blue.
-                .tint(.primary)
             }
-        }
-        .navigationTitle("Settings")
-        .task {
-            await model.loadMacReleases()
-        }
-        .scrollContentBackground(.hidden)
-        // Faded like the main screen while the Mac is out of reach.
-        .immersivePageBackground(wallpaper: model.visuals.backgroundWallpaper, intensity: 0.55, isFaded: !model.isConnected)
-        .onChange(of: [preferences.unlockAutomatically, preferences.intrusionDetection, preferences.unlockOnlyFromWatch]) {
-            model.preferencesDidChange()
-        }
-        .onChange(of: preferences.liveActivityEnabled) {
-            model.liveActivitySettingDidChange()
-        }
-        .confirmationDialog(
-            "Forget \(model.macName)?",
-            isPresented: $isConfirmingUnpair,
-            titleVisibility: .visible
-        ) {
-            Button("Forget this Mac", role: .destructive) {
-                model.unpair()
+            .navigationTitle("Settings")
+            .task {
+                await model.loadMacReleases()
             }
-        } message: {
-            Text("Locky will stop locking and unlocking this Mac. You can pair it again at any time.")
+            .scrollContentBackground(.hidden)
+            // Faded like the main screen while the Mac is out of reach.
+            .immersivePageBackground(wallpaper: model.visuals.backgroundWallpaper, intensity: 0.55, isFaded: !model.isConnected)
+            .onChange(of: [preferences.unlockAutomatically, preferences.intrusionDetection, preferences.unlockOnlyFromWatch]) {
+                model.preferencesDidChange()
+            }
+            .onChange(of: preferences.liveActivityEnabled) {
+                model.liveActivitySettingDidChange()
+            }
+            .confirmationDialog(
+                "Forget \(model.macName)?",
+                isPresented: $isConfirmingUnpair,
+                titleVisibility: .visible
+            ) {
+                Button("Forget this Mac", role: .destructive) {
+                    model.unpair()
+                }
+            } message: {
+                Text("Locky will stop locking and unlocking this Mac. You can pair it again at any time.")
+            }
+            // Opened from a notification: straight to what it is about, once the screen is pushed.
+            .task(id: model.settingsAnchor) {
+                guard let anchor = model.settingsAnchor else { return }
+                try? await Task.sleep(for: .milliseconds(450))
+                withAnimation(.smooth) {
+                    proxy.scrollTo(anchor, anchor: .center)
+                }
+                model.settingsAnchor = nil
+            }
         }
     }
 }
