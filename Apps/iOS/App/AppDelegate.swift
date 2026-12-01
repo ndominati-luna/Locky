@@ -10,6 +10,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        // Before the end of the launch, as BackgroundTasks requires.
+        MacUpdateWatcher.register { [model] in
+            await model.checkForMacUpdate()
+        }
         // Only a relaunch by Bluetooth counts: with scenes, every launch starts in background.
         model.start(inBackground: launchOptions?[.bluetoothPeripherals] != nil)
         application.registerForRemoteNotifications()

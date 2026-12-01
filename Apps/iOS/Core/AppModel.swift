@@ -61,6 +61,7 @@ final class AppModel {
     @ObservationIgnored private let calls: CallMonitor = .init()
     @ObservationIgnored private let battery: BatteryMonitor = .init()
     @ObservationIgnored private let notifications: NotificationManager = .init()
+    @ObservationIgnored private let macUpdates: MacUpdateWatcher = .init()
     @ObservationIgnored private let sounds: SoundPlayer = .init()
     @ObservationIgnored private let watch: WatchBridge = .init()
     @ObservationIgnored private let widgets: WidgetBridge = .init()
@@ -130,6 +131,7 @@ final class AppModel {
         }
         publishState()
         Task { await refreshFromCloud() }
+        Task { await checkForMacUpdate() }
     }
 
     // MARK: - Closing from the app switcher
@@ -175,12 +177,14 @@ final class AppModel {
         widgets.drainCommands()
         startLiveActivityIfNeeded()
         Task { await refreshFromCloud() }
+        Task { await checkForMacUpdate() }
     }
 
     /// Locky left the screen: the Mac stops sending the distance nothing shows.
     func sceneEnteredBackground() {
         isOnScreen = false
         updateProximityInterest()
+        macUpdates.scheduleRefresh()
     }
 
     // MARK: - Distance from the Mac
@@ -667,6 +671,16 @@ final class AppModel {
         path = DemoMode.initialPath
         startDashboardDemo()
         publishState()
+        // `-LockyDemoMacUpdate YES -LockyDemoMacBuild 1`: the notification of a new version for the Mac,
+        // read from the real feed.
+        if UserDefaults.standard.bool(forKey: "LockyDemoMacUpdate") {
+            notifications.configure()
+            Task {
+                await notifications.requestAuthorization()
+                macUpdates.notifiedBuild = 0
+                await checkForMacUpdate(force: true)
+            }
+        }
         if let demoSetup = DemoMode.setup {
             startSetupDemo(demoSetup)
             return
@@ -827,6 +841,7 @@ final class AppModel {
             Task { await self?.unlockFromOpenedRequest() }
         }
         notifications.onIntrusionOpened = { [weak self] in self?.path = [.intrusions] }
+        notifications.onMacUpdateOpened = { [weak self] in self?.openMacUpdate() }
         widgets.onCommand = { [weak self] pending in
             Task { await self?.perform(pending.command, origin: pending.origin) }
         }
@@ -886,6 +901,7 @@ final class AppModel {
         lastPedometerRefresh = .now
         motion.refreshFromPedometer()
         widgets.drainCommands()
+        Task { await checkForMacUpdate() }
     }
 
     private func calibrate() {
@@ -1072,6 +1088,30 @@ final class AppModel {
         guard let releases = try? await MacReleaseFeed.fetch() else { return false }
         macReleases = releases
         return true
+    }
+
+    /// Tells the user, once per version, that a new Locky for Mac is out, as long as the Mac runs an
+    /// older one. At most twice a day (see ``MacUpdateWatcher``).
+    func checkForMacUpdate(force: Bool = false) async {
+        guard preferences.onboardingCompleted, session.isPaired, macStatus != nil else { return }
+        guard let latest = await macUpdates.latestRelease(force: force), let status = macStatus else { return }
+        guard latest.build > (status.appBuild ?? 0), latest.build > macUpdates.notifiedBuild, preferences.notificationsEnabled else { return }
+        macUpdates.notifiedBuild = latest.build
+        notifications.post(
+            identifier: "mac-update",
+            body: String(localized: "Locky \(latest.version) is available for your Mac."),
+            category: NotificationManager.Category.macUpdate
+        )
+    }
+
+    /// The notification of a new version was opened: the settings show the version of the Mac, and
+    /// the update window opens on the Mac when it is within reach.
+    private func openMacUpdate() {
+        path = [.settings]
+        Task { await loadMacReleases() }
+        if isConnected {
+            updateMac()
+        }
     }
 
     /// A version newer than the one on the Mac. A Mac that does not tell its version runs Locky

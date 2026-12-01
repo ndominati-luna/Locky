@@ -8,6 +8,7 @@ final class NotificationManager: NSObject {
     enum Category {
         static let unlockRequest: String = "UNLOCK_REQUEST"
         static let intrusion: String = "INTRUSION"
+        static let macUpdate: String = "MAC_UPDATE"
     }
 
     enum Action {
@@ -20,6 +21,8 @@ final class NotificationManager: NSObject {
     var onUnlockRequestOpened: (() -> Void)?
     /// The user opened an intrusion notification.
     var onIntrusionOpened: (() -> Void)?
+    /// The user opened the notification of a new version of Locky for Mac.
+    var onMacUpdateOpened: (() -> Void)?
 
     private let center: UNUserNotificationCenter = .current()
 
@@ -33,7 +36,8 @@ final class NotificationManager: NSObject {
         )
         center.setNotificationCategories([
             .init(identifier: Category.unlockRequest, actions: [unlock], intentIdentifiers: []),
-            .init(identifier: Category.intrusion, actions: [], intentIdentifiers: [])
+            .init(identifier: Category.intrusion, actions: [], intentIdentifiers: []),
+            .init(identifier: Category.macUpdate, actions: [], intentIdentifiers: [])
         ])
     }
 
@@ -92,6 +96,8 @@ extension NotificationManager: UNUserNotificationCenterDelegate {
                 onUnlockAction?()
             } else if category == Category.unlockRequest, action == UNNotificationDefaultActionIdentifier {
                 onUnlockRequestOpened?()
+            } else if category == Category.macUpdate, action == UNNotificationDefaultActionIdentifier {
+                onMacUpdateOpened?()
             } else if category == Category.intrusion || category.isEmpty && action == UNNotificationDefaultActionIdentifier {
                 onIntrusionOpened?()
             }
