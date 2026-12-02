@@ -8,7 +8,8 @@ import SwiftUI
 final class StatusMenuController: NSObject {
     private let model: MacAppModel
     private let windows: WindowManager
-    private let statusItem: NSStatusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    /// As wide as its icon, wider than the bar is thick.
+    private let statusItem: NSStatusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu: NSMenu = .init()
 
     init(model: MacAppModel, windows: WindowManager) {
@@ -24,6 +25,9 @@ final class StatusMenuController: NSObject {
 
     // MARK: - Icon
 
+    /// The Locky logo as large as the menu bar takes it, so that its fine feathers show: plain
+    /// while the iPhone is connected, the same one faded when it is out of reach. Both are drawn by
+    /// `Tools/MenuBarIcon`, at this size.
     private func observeConnection() {
         let isConnected: Bool = withObservationTracking {
             model.session.connection.isConnected
@@ -32,7 +36,7 @@ final class StatusMenuController: NSObject {
         }
         let image: NSImage = .init(resource: isConnected ? .menuBar : .menuBarDisconnected)
         image.isTemplate = true
-        image.size = NSSize(width: 18, height: 18)
+        image.size = NSSize(width: 22, height: 18)
         statusItem.button?.image = image
     }
 

@@ -1,5 +1,21 @@
 {
-  "images" : [ { "filename" : "MenuBarDisconnected.pdf", "idiom" : "universal" } ],
-  "info" : { "author" : "xcode", "version" : 1 },
-  "properties" : { "preserves-vector-representation" : true, "template-rendering-intent" : "template" }
+  "images": [
+    {
+      "filename": "MenuBarDisconnected.png",
+      "idiom": "mac",
+      "scale": "1x"
+    },
+    {
+      "filename": "MenuBarDisconnected@2x.png",
+      "idiom": "mac",
+      "scale": "2x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  },
+  "properties": {
+    "template-rendering-intent": "template"
+  }
 }
