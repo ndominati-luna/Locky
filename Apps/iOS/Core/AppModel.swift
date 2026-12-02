@@ -185,6 +185,9 @@ final class AppModel {
     /// Locky left the screen: the Mac stops sending the distance nothing shows.
     func sceneEnteredBackground() {
         isOnScreen = false
+        // iOS lets Locky listen only on screen: a measurement of the waves goes on without the
+        // iPhone, on the Mac alone.
+        waves.withdraw()
         updateProximityInterest()
         macUpdates.scheduleRefresh()
     }
@@ -669,7 +672,7 @@ final class AppModel {
         proximity = .init(rssi: -58, distance: 1.3)
         isMoving = false
         intrusions.injectDemoReports(DemoMode.intrusions(macID: macID))
-        waves.showDemo(DemoMode.waveScans, phase: DemoMode.wavePhase)
+        waves.showDemo(DemoMode.waveScans, phase: DemoMode.wavePhase, readingTime: DemoMode.waveReadingTime)
         path = DemoMode.initialPath
         startDashboardDemo()
         publishState()
@@ -879,6 +882,8 @@ final class AppModel {
         if isDashboardVisible {
             session.send(.dashboard(isVisible: true))
         }
+        // A measurement of the waves stopped here while the Mac was out of reach.
+        waves.peerReturned()
         publishState()
     }
 
@@ -1009,8 +1014,12 @@ final class AppModel {
         }
         // iOS lets Locky listen only while it is on screen.
         waves.canTakePart = { [weak self] in self?.isOnScreen ?? false }
+        // Started on the Mac: its screen shows here at once, over whatever was there.
         waves.onRemoteStart = { [weak self] _ in
             guard let self else { return }
+            self.isAboutPresented = false
+            self.isStoryPresented = false
+            MacLabPresenter.shared.close()
             if self.isLargeScreen {
                 self.openWaves()
             } else if self.path.last != .waves {

@@ -44,6 +44,8 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         statusMenu = .init(model: model, windows: windows)
         model.onShowSetupWindow = { [weak windows] in windows?.show(.pairing) }
         model.onCloseSetupWindow = { [weak windows] in windows?.close(.pairing) }
+        model.onReturnToSetupWindow = { [weak windows] in windows?.bringBack(.pairing) }
+        model.onShowWavesWindow = { [weak windows] in windows?.showUnasked(.waves) }
         var showsPairing: Bool = !model.isPaired || model.isSetupPending
         #if DEBUG
         if MacDemo.isAnimationOnly {

@@ -94,15 +94,22 @@ public final class WaveScanCenter {
     /// The device takes part in a measurement started on the other one (the iPhone only while
     /// Locky is on its screen).
     @ObservationIgnored public var canTakePart: @MainActor () -> Bool = { true }
-    /// A measurement started on the other device (to show it).
+    /// A measurement started on the other device, and this one takes part: called before it
+    /// starts listening, to bring its screen (or its window) forward at once, as on the device
+    /// that started it.
     @ObservationIgnored public var onRemoteStart: (@MainActor (WaveScanRun) -> Void)?
 
     @ObservationIgnored private let logger: Logger = .init(subsystem: "studio.lunabee.locky", category: "Waves")
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var savedByPeer: Set<UUID> = []
     @ObservationIgnored private var declinedByPeer: Set<UUID> = []
+    /// A measurement stopped here while the other device could not be told (the link was down):
+    /// it is told once it is back (``peerReturned()``).
+    @ObservationIgnored private var untoldCancellation: UUID?
     /// Sample measurements are shown: iCloud is left alone.
     @ObservationIgnored private var isDemo: Bool = false
+    /// Sample measurements not shown yet, and how long their first read lasts (``showDemo(_:phase:readingTime:)``).
+    @ObservationIgnored private var demoRead: (scans: [WaveScan], duration: Duration)?
     /// When the last measurement stopped listening.
     @ObservationIgnored public private(set) var lastMeasurementEnd: ContinuousClock.Instant?
 
@@ -126,7 +133,10 @@ public final class WaveScanCenter {
 
     /// Reads the measurements of the paired Mac from iCloud.
     public func refresh() async {
-        guard !isDemo else { return }
+        guard !isDemo else {
+            await readDemo()
+            return
+        }
         guard let credentials = credentials() else {
             scans = []
             return
@@ -165,17 +175,39 @@ public final class WaveScanCenter {
     /// Forgets everything (unpaired).
     public func clear() {
         cancel()
+        untoldCancellation = nil
         scans = []
         hasLoaded = false
         phase = .idle
     }
 
     /// Shows sample measurements (demo mode).
-    public func showDemo(_ scans: [WaveScan], phase: WaveScanPhase = .idle) {
+    /// - Parameter readingTime: When given, nothing is known until ``refresh()`` took that long, as
+    ///   with the first read from iCloud.
+    public func showDemo(_ scans: [WaveScan], phase: WaveScanPhase = .idle, readingTime: Duration? = nil) {
         isDemo = true
-        self.scans = scans
         self.phase = phase
         isCloudAvailable = true
+        if let readingTime {
+            demoRead = (scans, readingTime)
+            self.scans = []
+            hasLoaded = false
+        } else {
+            demoRead = nil
+            self.scans = scans
+            hasLoaded = true
+        }
+    }
+
+    private func readDemo() async {
+        // Asked twice at once (a screen replaced by another one), both wait, as with iCloud.
+        guard let read = demoRead else { return }
+        isLoading = true
+        defer { isLoading = false }
+        try? await Task.sleep(for: read.duration)
+        guard !Task.isCancelled, demoRead != nil else { return }
+        demoRead = nil
+        scans = read.scans
         hasLoaded = true
     }
 
@@ -198,9 +230,29 @@ public final class WaveScanCenter {
         guard let run = phase.run else { return }
         task?.cancel()
         task = nil
-        _ = sendSignal(.cancelled(id: run.id))
+        if !sendSignal(.cancelled(id: run.id)) {
+            untoldCancellation = run.id
+        }
         lastMeasurementEnd = .now
         phase = .idle
+    }
+
+    /// This device can no longer listen (Locky left the screen of the iPhone): it stops, keeps
+    /// nothing of its part and tells the other device, which goes on alone.
+    public func withdraw() {
+        guard case let .measuring(run) = phase else { return }
+        task?.cancel()
+        task = nil
+        _ = sendSignal(.declined(id: run.id))
+        lastMeasurementEnd = .now
+        phase = .idle
+    }
+
+    /// The other device is within reach again: it learns what it missed.
+    public func peerReturned() {
+        // Still listening to a measurement stopped here: it stops too. Done with it: it ignores this.
+        guard let id = untoldCancellation, sendSignal(.cancelled(id: id)) else { return }
+        untoldCancellation = nil
     }
 
     /// Back to the list after a finished or failed measurement.
@@ -256,15 +308,24 @@ public final class WaveScanCenter {
 
     private func save(_ part: WaveScanPart, run: WaveScanRun) async {
         phase = .saving(run)
+        if isDemo {
+            // Sample measurements: iCloud is left alone, the other device too.
+            insert(part)
+            phase = .finished(id: run.id)
+            return
+        }
         guard let credentials = credentials() else {
-            phase = .failed(.notSaved)
+            fail(.notSaved, run: run)
             return
         }
         guard await CloudSync.shared.isAvailable() else {
+            // Stopped on the other device meanwhile: nothing is kept.
+            guard !Task.isCancelled else { return }
             isCloudAvailable = false
-            phase = .failed(.iCloudUnavailable)
+            fail(.iCloudUnavailable, run: run)
             return
         }
+        guard !Task.isCancelled else { return }
         // Shown right away, whatever iCloud takes.
         insert(part)
         do {
@@ -272,13 +333,19 @@ public final class WaveScanCenter {
             try await CloudSync.shared.saveWaveScanPart(sealed, scanID: run.id, side: side, macID: credentials.macID)
         } catch {
             logger.error("Waves not saved: \(error.localizedDescription, privacy: .public)")
-            phase = .failed(.notSaved)
+            fail(.notSaved, run: run)
             return
         }
         _ = sendSignal(.saved(id: run.id))
         await waitForPeer(run)
         guard !Task.isCancelled else { return }
         phase = .finished(id: run.id)
+    }
+
+    /// The part of this device is lost: the other one is told, so that it does not wait for it.
+    private func fail(_ failure: WaveScanFailure, run: WaveScanRun) {
+        _ = sendSignal(.declined(id: run.id))
+        phase = .failed(failure)
     }
 
     /// Waits a little for the part of the other device, then reads both.

@@ -35,6 +35,11 @@ final class MacAppModel {
     @ObservationIgnored var onShowSetupWindow: (() -> Void)?
     /// Closes the pairing window (the setup was skipped on the iPhone).
     @ObservationIgnored var onCloseSetupWindow: (() -> Void)?
+    /// Puts the pairing window back in front if it is open (Accessibility was granted in System
+    /// Settings, which had come in front of it).
+    @ObservationIgnored var onReturnToSetupWindow: (() -> Void)?
+    /// Brings the window of the waves to the front (a measurement was started on the iPhone).
+    @ObservationIgnored var onShowWavesWindow: (() -> Void)?
 
     @ObservationIgnored private let logger: Logger = .init(subsystem: "studio.lunabee.locky", category: "MacAppModel")
     @ObservationIgnored private let transitions: TransitionController = .init()
@@ -160,6 +165,9 @@ final class MacAppModel {
                     try? await Task.sleep(for: .seconds(1.5))
                     previewLockAnimation()
                 }
+            }
+            if MacDemo.isWavesWindow {
+                startWavesDemo()
             }
             return
         }
@@ -367,6 +375,53 @@ final class MacAppModel {
         widgets.onCommand = { [weak self] command in self?.perform(command) }
         widgets.start()
         observeWidgetState()
+    }
+    #endif
+
+    #if DEBUG
+    /// Waves window demo (launch argument `-LockyDemoWaves YES`): what the window does when the
+    /// iPhone starts a measurement, stops one, and when the Mac starts one itself. The Mac listens
+    /// for real; the iPhone and iCloud are left alone.
+    private func startWavesDemo() {
+        waves.showDemo([], readingTime: MacDemo.wavesReadingTime)
+        waves.sendSignal = { _ in true }
+        Task {
+            if let readingTime = MacDemo.wavesReadingTime {
+                // Opened by hand, on its first read slowed down.
+                onShowWavesWindow?()
+                try? await Task.sleep(for: readingTime + .seconds(3))
+            }
+            // Started on the iPhone: the window opens by itself.
+            try? await Task.sleep(for: .seconds(2))
+            waves.receive(.start(id: .init(), name: "Depuis l’iPhone", date: .now))
+            await wavesDemoEnd()
+            // Started on the iPhone again, then stopped there: back to the measurement shown.
+            try? await Task.sleep(for: .seconds(5))
+            let stopped: UUID = .init()
+            waves.receive(.start(id: stopped, name: "Annulée", date: .now))
+            try? await Task.sleep(for: .seconds(3))
+            waves.receive(.declined(id: stopped))
+            try? await Task.sleep(for: .seconds(3))
+            waves.receive(.cancelled(id: stopped))
+            // The saving, which a demo goes through too fast to be seen.
+            try? await Task.sleep(for: .seconds(4))
+            let saved: WaveScanRun = .init(id: .init(), name: "Enregistrée", date: .now, startedAt: .now, isStartedHere: true)
+            waves.showDemo(waves.scans, phase: .measuring(saved))
+            try? await Task.sleep(for: .seconds(3))
+            waves.showDemo(waves.scans, phase: .saving(saved))
+            try? await Task.sleep(for: .seconds(3))
+            waves.showDemo(waves.scans)
+            // Started on the Mac.
+            try? await Task.sleep(for: .seconds(3))
+            waves.start(name: "Depuis le Mac")
+            await wavesDemoEnd()
+        }
+    }
+
+    private func wavesDemoEnd() async {
+        while waves.phase.run != nil {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
     }
     #endif
 
@@ -636,6 +691,8 @@ final class MacAppModel {
         // Changed in System Settings meanwhile: the status says it.
         cameraAccess = IntruderCamera.access
         session.send(.macStatus(macStatus))
+        // A measurement of the waves stopped here while the link was down.
+        waves.peerReturned()
         announcedImagesVersion = nil
         announceImagesIfNeeded()
         if isSetupPending, setupStep != .magic {
@@ -1031,6 +1088,8 @@ final class MacAppModel {
             guard let self else { return .mac(.init()) }
             return .mac(await self.waveCapturer.capture(run))
         }
+        // Started on the iPhone: the window shows it here at once, as on the iPhone.
+        waves.onRemoteStart = { [weak self] _ in self?.onShowWavesWindow?() }
     }
 
     // MARK: - Proximity
@@ -1353,6 +1412,9 @@ final class MacAppModel {
                     let granted: Bool = AccessibilityPermission.isGranted
                     if granted != self.isAccessibilityGranted {
                         self.isAccessibilityGranted = granted
+                        if granted {
+                            self.onReturnToSetupWindow?()
+                        }
                     }
                     // Neither has the access to the files: follow it the same way (no prompt, the
                     // file is only checked once the user was asked).

@@ -52,7 +52,13 @@ final class MacSession {
     }
 
     init() {
+        #if DEBUG
+        // The waves demo needs no pairing: the keychain is left alone (macOS would ask for its
+        // password, a Debug build being signed unlike the Locky that stored the key).
+        let stored: (record: PairingRecord, key: SymmetricKey)? = MacDemo.isWavesWindow ? nil : vault.load()
+        #else
         let stored: (record: PairingRecord, key: SymmetricKey)? = vault.load()
+        #endif
         pairing = stored?.record
         pairingKey = stored?.key
         link = .init(serviceUUID: stored?.record.pairingID ?? LockyBluetooth.pairingServiceUUID, isPairingMode: false)

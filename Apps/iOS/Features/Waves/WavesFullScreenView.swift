@@ -55,6 +55,12 @@ struct WavesFullScreenView: View {
                 waves.acknowledge()
             }
         }
+        .onChange(of: waves.phase.run?.id) { _, running in
+            // Started on the Mac while one was being named here: it shows instead.
+            if running != nil {
+                isCreating = false
+            }
+        }
     }
 
     /// The title between the round buttons when it fits whole; otherwise the buttons above it, the

@@ -69,6 +69,12 @@ final class MacLabPresenter {
         self.window = window
     }
 
+    /// Closes the lab at once, without its wave (something else must show right now).
+    func close() {
+        guard window != nil else { return }
+        dismiss()
+    }
+
     private func dismiss() {
         window?.isHidden = true
         window = nil

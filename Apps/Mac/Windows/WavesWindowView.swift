@@ -88,6 +88,12 @@ struct WavesWindowView: View {
                 waves.acknowledge()
             }
         }
+        .onChange(of: waves.phase.run?.id) { _, running in
+            // Started on the iPhone while one was being named here: it shows instead.
+            if running != nil {
+                isCreating = false
+            }
+        }
     }
 
     private var selectedScan: WaveScan? {

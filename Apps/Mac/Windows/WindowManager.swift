@@ -28,12 +28,43 @@ final class WindowManager: NSObject {
         super.init()
     }
 
+    /// Shows a window in front of everything, the other apps included, and gives it the keyboard.
+    /// It is an ordinary window: it goes behind whatever the user brings forward afterwards.
     func show(_ kind: Kind) {
-        if let window = windows[kind] {
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate()
-            return
+        present(kind, takesKeyboard: true)
+    }
+
+    /// Shows a window nobody asked for on this Mac (a measurement of the waves started on the
+    /// iPhone): in front of the other apps too, and of the other windows of Locky, without taking
+    /// the keyboard from the app in use.
+    func showUnasked(_ kind: Kind) {
+        present(kind, takesKeyboard: false)
+    }
+
+    /// Puts a window back in front if it is open, and only then (the setup, once the permission it
+    /// waited for is granted in System Settings, which came in front of it).
+    func bringBack(_ kind: Kind) {
+        guard windows[kind] != nil else { return }
+        show(kind)
+    }
+
+    private func present(_ kind: Kind, takesKeyboard: Bool) {
+        let window: NSWindow = windows[kind] ?? makeWindow(kind)
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
         }
+        // The one Locky comes forward with, whenever it does: over its other windows.
+        window.makeKeyAndOrderFront(nil)
+        if takesKeyboard {
+            NSApp.activate()
+        }
+        // macOS lets an app come forward by itself only while it is the one in use, which a menu
+        // bar app rarely is (opened at login, woken by the iPhone): the window is put in front of
+        // the other apps anyway.
+        window.orderFrontRegardless()
+    }
+
+    private func makeWindow(_ kind: Kind) -> NSWindow {
         let close: CloseWindowAction = .init { [weak self] in self?.close(kind) }
         let controller: NSViewController
         let window: NSWindow
@@ -108,21 +139,23 @@ final class WindowManager: NSObject {
         }
         window.isReleasedWhenClosed = false
         window.delegate = self
+        // Ordinary windows all: in front when they open (`present`), never stuck there.
+        window.level = .normal
         switch kind {
-        case .about, .story, .waves:
-            // Ordinary windows: nothing to keep in sight.
-            window.level = .normal
+        case .waves:
+            // Comes to the Space in use when a measurement starts, rather than staying on the one
+            // it was left on.
+            window.collectionBehavior = [.moveToActiveSpace]
+        case .about, .story:
+            break
         case .pairing, .password, .animation, .releaseNotes:
-            // Always in front, on every Space, even while System Settings is open for a
-            // permission: the setup must stay in sight until it is done.
-            window.level = .floating
-            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            // Come to the Space in use too, a full screen app included.
+            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         }
         window.hidesOnDeactivate = false
         window.center()
         windows[kind] = window
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        return window
     }
 
     func close(_ kind: Kind) {

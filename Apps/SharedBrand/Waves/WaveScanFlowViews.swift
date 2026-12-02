@@ -130,14 +130,20 @@ struct WaveScanProgressView: View {
                     .font(.footnote)
                     .foregroundStyle(.orange)
                     .multilineTextAlignment(.center)
+                    .transition(.opacity)
             }
-            if isMeasuring {
-                Button("Cancel", role: .cancel, action: cancel)
-                    .buttonStyle(.glass)
-            }
+            // Keeps its place once the measurement is over, unseen: what is above does not jump
+            // when the saving starts.
+            Button("Cancel", role: .cancel, action: cancel)
+                .buttonStyle(.glass)
+                .opacity(isMeasuring ? 1 : 0)
+                .disabled(!isMeasuring)
+                .accessibilityHidden(!isMeasuring)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The note of the missing device makes room for itself smoothly.
+        .animation(.smooth, value: isPeerMissing)
     }
 
     private var isMeasuring: Bool {
@@ -153,6 +159,10 @@ struct WaveScanProgressView: View {
                     .font(.system(size: 44, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText(countsDown: true))
+                    // From 10 to 9 the whole number is replaced: rolled digit by digit, it reads
+                    // "90" on the way.
+                    .id(remaining < 10)
+                    .transition(.blurReplace)
                     .animation(.smooth, value: remaining)
             }
         } else {

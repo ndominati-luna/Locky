@@ -9,8 +9,12 @@ import Foundation
 /// - `-LockyDemoAnimationWindow YES`: opens the animation window.
 /// - `-LockyDemoAbout YES`, `-LockyDemoStory YES`: opens About, or the video hidden behind its logo
 ///   (`-LockyDemoMuted YES` plays it without sound).
+/// - `-LockyDemoWaves YES`: measurements of the waves as if the iPhone started them, to review the
+///   window that opens by itself (see ``isWavesWindow``); `-LockyDemoWavesReading 3` opens it at
+///   once on a slow first read.
 ///
-/// The animation demos start neither Bluetooth nor the widgets, and leave a running Locky alone.
+/// The animation and window demos start neither the link with the iPhone nor the widgets, and leave
+/// a running Locky alone.
 /// Launch arguments such as `-locky.lockAnimationStyle flight` try a choice without saving it.
 /// - `-LockyDemoSetup permissions|firstTry|magic`: the pairing window shows that setup step.
 enum MacDemo {
@@ -83,9 +87,24 @@ enum MacDemo {
         UserDefaults.standard.bool(forKey: "LockyDemoStory")
     }
 
-    /// Demos of windows and animations only: no Bluetooth, no widgets, the running Locky stays.
+    /// `-LockyDemoWaves YES`: the iPhone "starts" a measurement of the waves, which opens the window
+    /// by itself; the Mac listens for real (Wi-Fi, Bluetooth), nothing goes to iCloud. Then the
+    /// iPhone starts another one and stops it, and the Mac starts a last one.
+    static var isWavesWindow: Bool {
+        UserDefaults.standard.bool(forKey: "LockyDemoWaves")
+    }
+
+    /// `-LockyDemoWavesReading 3` (with `-LockyDemoWaves YES`): the window opens at once and the
+    /// first read of the measurements takes that many seconds, to see what shows meanwhile.
+    static var wavesReadingTime: Duration? {
+        let seconds: Double = UserDefaults.standard.double(forKey: "LockyDemoWavesReading")
+        return seconds > 0 ? .seconds(seconds) : nil
+    }
+
+    /// Demos of windows and animations only: no link with the iPhone, no widgets, the running Locky
+    /// stays.
     static var isAnimationOnly: Bool {
-        isLockAnimation || isAnimationWindow || isReleaseNotesWindow || isAboutWindow || isStoryWindow
+        isLockAnimation || isAnimationWindow || isReleaseNotesWindow || isAboutWindow || isStoryWindow || isWavesWindow
     }
 
     static var isPairingTour: Bool {

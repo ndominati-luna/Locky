@@ -18,6 +18,13 @@ extension DemoMode {
         ? []
         : [home, office, cafe]
 
+    /// `-LockyDemoWavesReading 3`: the first read of the measurements takes that many seconds, to
+    /// see what shows meanwhile (with `-LockyDemoWaves empty`, none is found in the end).
+    static var waveReadingTime: Duration? {
+        let seconds: Double = UserDefaults.standard.double(forKey: "LockyDemoWavesReading")
+        return seconds > 0 ? .seconds(seconds) : nil
+    }
+
     private static let home: WaveScan = .init(
         id: .init(uuidString: "6F1B2A3C-0000-4000-8000-000000000001") ?? .init(),
         name: "Maison",

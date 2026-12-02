@@ -263,15 +263,21 @@ struct WaveScanTests {
     @MainActor
     private final class SignalLog {
         var signals: [WaveScanSignal] = []
+        /// The other device is within reach: signals get to it.
+        var isPeerReachable: Bool = true
+        /// Measurements started on the other device, as shown here.
+        var shown: [WaveScanRun] = []
     }
 
     @MainActor
     private static func center(log: SignalLog, canTakePart: Bool = true) -> WaveScanCenter {
         let center: WaveScanCenter = .init(side: .mac)
         center.sendSignal = { signal in
+            guard log.isPeerReachable else { return false }
             log.signals.append(signal)
             return true
         }
+        center.onRemoteStart = { log.shown.append($0) }
         center.canTakePart = { canTakePart }
         center.captureHandler = { _ in
             try? await Task.sleep(for: .seconds(30))
@@ -319,5 +325,123 @@ struct WaveScanTests {
         center.receive(.start(id: id, name: "Café", date: .now))
         #expect(center.phase == .idle)
         #expect(log.signals == [.declined(id: id)])
+        // Nothing to show: it does not measure.
+        #expect(log.shown.isEmpty)
+    }
+
+    /// Started on the other device: shown here at once, under the same name, and only once.
+    @MainActor
+    @Test
+    func startedElsewhereShowsHere() throws {
+        let log: SignalLog = .init()
+        let center: WaveScanCenter = Self.center(log: log)
+        let id: UUID = .init()
+        center.receive(.start(id: id, name: "Bureau", date: .now))
+        let run: WaveScanRun = try #require(log.shown.first)
+        #expect(run.id == id)
+        #expect(run.name == "Bureau")
+        #expect(!run.isStartedHere)
+        #expect(center.phase == .measuring(run))
+        // Started here: nothing to bring forward, the screen is already there.
+        center.cancel()
+        #expect(center.start(name: "Maison"))
+        #expect(log.shown.count == 1)
+        // A second one while measuring is refused, and shows nothing.
+        let other: UUID = .init()
+        center.receive(.start(id: other, name: "Café", date: .now))
+        #expect(log.shown.count == 1)
+        #expect(log.signals.last == .declined(id: other))
+    }
+
+    /// Locky leaves the screen of the iPhone while it listens: it stops, the Mac goes on alone.
+    @MainActor
+    @Test
+    func withdrawnDeviceTellsTheOther() {
+        let log: SignalLog = .init()
+        let center: WaveScanCenter = Self.center(log: log)
+        let id: UUID = .init()
+        center.receive(.start(id: id, name: "Bureau", date: .now))
+        center.withdraw()
+        #expect(center.phase == .idle)
+        #expect(log.signals == [.declined(id: id)])
+        // Nothing under way: nothing to say.
+        center.withdraw()
+        #expect(log.signals == [.declined(id: id)])
+    }
+
+    /// Stopped while the link was down: the other device learns it once it is back, and only once.
+    @MainActor
+    @Test
+    func cancellationIsToldOnceThePeerIsBack() throws {
+        let log: SignalLog = .init()
+        let center: WaveScanCenter = Self.center(log: log)
+        #expect(center.start(name: "Maison"))
+        let id: UUID = try #require(center.phase.run?.id)
+        log.isPeerReachable = false
+        center.cancel()
+        #expect(center.phase == .idle)
+        #expect(log.signals == [.start(id: id, name: "Maison", date: try #require(log.signals.first?.startDate))])
+        log.isPeerReachable = true
+        center.peerReturned()
+        #expect(log.signals.last == .cancelled(id: id))
+        center.peerReturned()
+        #expect(log.signals.count == 2)
+    }
+
+    /// The other device cannot be told: nothing starts.
+    @MainActor
+    @Test
+    func outOfReachDoesNotStart() {
+        let log: SignalLog = .init()
+        let center: WaveScanCenter = Self.center(log: log)
+        log.isPeerReachable = false
+        #expect(!center.start(name: "Maison"))
+        #expect(center.phase == .idle)
+    }
+
+    /// Sample measurements (demo): a measurement ends in the list without iCloud.
+    @MainActor
+    @Test
+    func demoMeasurementEndsInTheList() async throws {
+        let log: SignalLog = .init()
+        let center: WaveScanCenter = Self.center(log: log)
+        center.captureHandler = { _ in .mac(.init(areNetworkNamesHidden: true)) }
+        center.showDemo([])
+        #expect(center.start(name: "Démo"))
+        let id: UUID = try #require(center.phase.run?.id)
+        for _ in 0..<200 where center.phase != .finished(id: id) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(center.phase == .finished(id: id))
+        #expect(center.scan(id: id)?.mac?.areNetworkNamesHidden == true)
+        #expect(log.signals.count == 1)
+    }
+
+    /// Sample measurements with a slow first read (demo): nothing is known before the read is over.
+    @MainActor
+    @Test
+    func demoFirstReadTakesTime() async {
+        let center: WaveScanCenter = .init(side: .phone)
+        let scan: WaveScan = .init(id: .init(), name: "Maison", date: .now)
+        center.showDemo([scan], readingTime: .milliseconds(50))
+        #expect(center.scans.isEmpty)
+        #expect(!center.hasLoaded)
+        let read: Task<Void, Never> = .init { await center.refresh() }
+        await Task.yield()
+        #expect(center.isLoading)
+        await read.value
+        #expect(!center.isLoading)
+        #expect(center.hasLoaded)
+        #expect(center.scans.map(\.id) == [scan.id])
+        // Read once: later reads change nothing.
+        await center.refresh()
+        #expect(center.scans.map(\.id) == [scan.id])
+    }
+}
+
+private extension WaveScanSignal {
+    /// The date of a start, `nil` for the other signals.
+    var startDate: Date? {
+        if case let .start(_, _, date) = self { date } else { nil }
     }
 }

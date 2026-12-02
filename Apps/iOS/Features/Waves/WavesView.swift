@@ -90,6 +90,12 @@ struct WavesView: View {
                 model.path.append(.wave(id: id))
             }
         }
+        .onChange(of: waves.phase.run?.id) { _, running in
+            // Started on the Mac while one was being named here: it shows instead.
+            if running != nil {
+                isCreating = false
+            }
+        }
     }
 }
 
