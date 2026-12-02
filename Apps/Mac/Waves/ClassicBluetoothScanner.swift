@@ -13,8 +13,8 @@ final class ClassicBluetoothScanner: NSObject {
     private var found: [String: ClassicBluetoothDevice] = [:]
     private var completion: CheckedContinuation<Void, Never>?
 
-    /// Searches for about `seconds` (rounded to the units of Bluetooth, 1.28 s), then returns the
-    /// devices found and the paired ones, those connected first.
+    /// Searches for `seconds`, then returns the devices found and the paired ones, those connected
+    /// first.
     func scan(seconds: Double) async -> [ClassicBluetoothDevice] {
         found = [:]
         let inquiry: IOBluetoothDeviceInquiry = .init(delegate: self)
@@ -23,6 +23,15 @@ final class ClassicBluetoothScanner: NSObject {
         inquiry.updateNewDeviceNames = false
         self.inquiry = inquiry
         if inquiry.start() == kIOReturnSuccess {
+            // Stopped here once its time is up: macOS (27) searches for about 13 seconds whatever
+            // the length asked, starts again by itself, and when the end and the new start come
+            // together the inquiry never says it is over. Waiting for it alone left the whole
+            // measurement of the waves listening forever.
+            let deadline: Task<Void, Never> = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(seconds))
+                guard !Task.isCancelled else { return }
+                self?.finish()
+            }
             await withTaskCancellationHandler {
                 await withCheckedContinuation { continuation in
                     completion = continuation
@@ -30,15 +39,19 @@ final class ClassicBluetoothScanner: NSObject {
             } onCancel: {
                 Task { @MainActor [weak self] in self?.finish() }
             }
+            deadline.cancel()
         }
         self.inquiry = nil
         return devices()
     }
 
+    /// Stops the inquiry and hands over what it found. Stopping makes the inquiry call
+    /// ``deviceInquiryComplete(_:error:aborted:)``, which comes back here: only the first call counts.
     private func finish() {
+        guard let completion else { return }
+        self.completion = nil
         inquiry?.stop()
-        completion?.resume()
-        completion = nil
+        completion.resume()
     }
 
     private func devices() -> [ClassicBluetoothDevice] {
