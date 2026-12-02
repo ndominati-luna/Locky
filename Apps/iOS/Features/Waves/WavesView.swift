@@ -7,11 +7,16 @@ struct WavesView: View {
     @Environment(AppModel.self) private var model
     @State private var isCreating: Bool = false
     @State private var pendingDeletion: WaveScan?
+    /// The read started when the screen opened is over, whatever it gave.
+    @State private var isFirstReadOver: Bool = false
 
     var body: some View {
         let waves: WaveScanCenter = model.waves
         let blocker: WaveScanBlocker? = model.waveScanBlocker
-        Group {
+        // Nothing was ever read: whether there are measurements is not known yet.
+        let isReading: Bool = !waves.hasLoaded && !isFirstReadOver
+        // A stack rather than a group: a fade between two contents needs a view that stays.
+        ZStack {
             if waves.phase.run != nil {
                 WaveScanProgressView(phase: waves.phase, isPeerMissing: waves.isPeerMissing, cancel: waves.cancel)
             } else if case let .failed(failure) = waves.phase {
@@ -23,14 +28,13 @@ struct WavesView: View {
                     description: Text("Sign in to iCloud on your iPhone and your Mac with the same Apple Account to keep your measurements.")
                 )
             } else if waves.scans.isEmpty {
-                if waves.isLoading, !waves.hasLoaded {
-                    ProgressView()
-                } else {
-                    ScrollView {
-                        WavesEmptyView { isCreating = true }
-                            .containerRelativeFrame(.vertical)
-                    }
+                // The same view while reading (the waves alone) and once none was found: it fills
+                // the page from its first image, and its words come in without anything moving.
+                ScrollView {
+                    WavesEmptyView(isReading: isReading) { isCreating = true }
+                        .containerRelativeFrame(.vertical)
                 }
+                .transition(.opacity)
             } else {
                 List {
                     ForEach(waves.scans) { scan in
@@ -46,8 +50,12 @@ struct WavesView: View {
                         }
                     }
                 }
+                .transition(.opacity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The measurements just read take the place of the waves in a fade.
+        .animation(.smooth, value: isReading)
         .navigationTitle("Waves around")
         .scrollContentBackground(.hidden)
         .immersivePageBackground(wallpaper: model.visuals.backgroundWallpaper, intensity: 0.5, isFaded: !model.isConnected)
@@ -80,6 +88,7 @@ struct WavesView: View {
         }
         .task {
             await waves.refresh()
+            isFirstReadOver = true
         }
         .refreshable {
             await waves.refresh()

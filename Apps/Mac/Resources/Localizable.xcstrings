@@ -3422,6 +3422,17 @@
         }
       }
     },
+    "Reading your measurements…" : {
+      "comment" : "Read by VoiceOver while the measurements of the waves are read for the first time.",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecture de tes mesures…"
+          }
+        }
+      }
+    },
     "Measure the waves around your Mac, at home, at work or anywhere: Wi-Fi, Bluetooth, sound… and see how they affect Locky." : {
       "localizations" : {
         "fr" : {

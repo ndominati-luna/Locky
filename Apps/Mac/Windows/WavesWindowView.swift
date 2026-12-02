@@ -9,10 +9,14 @@ struct WavesWindowView: View {
     @State private var isCreating: Bool = false
     @State private var pendingDeletion: WaveScan?
     @State private var startFailed: Bool = false
+    /// The read started when the window opened is over, whatever it gave.
+    @State private var isFirstReadOver: Bool = false
 
     var body: some View {
         let waves: WaveScanCenter = model.waves
         let blocker: WaveScanBlocker? = model.waveScanBlocker
+        // Nothing was ever read: whether there are measurements is not known yet.
+        let isReading: Bool = !waves.hasLoaded && !isFirstReadOver
         NavigationSplitView {
             List(selection: $selection) {
                 ForEach(waves.scans) { scan in
@@ -44,7 +48,12 @@ struct WavesWindowView: View {
                 }
             }
         } detail: {
-            detail(waves)
+            // In a stack: a fade between two contents needs a view that stays.
+            ZStack {
+                detail(waves, isReading: isReading)
+            }
+            // The measurements just read take the place of the waves in a fade.
+            .animation(.smooth, value: isReading)
         }
         .frame(minWidth: 860, minHeight: 620)
         .sheet(isPresented: $isCreating) {
@@ -78,6 +87,7 @@ struct WavesWindowView: View {
         }
         .task {
             await waves.refresh()
+            isFirstReadOver = true
             if selection == nil {
                 selection = waves.scans.first?.id
             }
@@ -101,7 +111,7 @@ struct WavesWindowView: View {
     }
 
     @ViewBuilder
-    private func detail(_ waves: WaveScanCenter) -> some View {
+    private func detail(_ waves: WaveScanCenter, isReading: Bool) -> some View {
         if waves.phase.run != nil {
             WaveScanProgressView(phase: waves.phase, isPeerMissing: waves.isPeerMissing, cancel: waves.cancel)
         } else if case let .failed(failure) = waves.phase {
@@ -129,8 +139,12 @@ struct WavesWindowView: View {
                 pendingDeletion = scan
             }
             .id(scan.id)
+            .transition(.opacity)
         } else if waves.scans.isEmpty {
-            WavesEmptyView { isCreating = true }
+            // The same view while reading (the waves alone) and once none was found: "none yet"
+            // is not said before it is known.
+            WavesEmptyView(isReading: isReading) { isCreating = true }
+                .transition(.opacity)
         } else {
             ContentUnavailableView("Choose a measurement", systemImage: "dot.radiowaves.left.and.right")
         }

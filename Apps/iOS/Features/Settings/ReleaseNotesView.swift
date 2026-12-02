@@ -36,7 +36,11 @@ struct ReleaseNotesView: View {
                     description: Text("Check your internet connection.")
                 )
             } else {
+                // Over the whole page: the background takes the size of what it is behind, and
+                // would otherwise be a small square under the spinner on a black page.
                 ProgressView()
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .navigationTitle("Release notes")

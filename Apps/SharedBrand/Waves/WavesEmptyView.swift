@@ -2,13 +2,22 @@ import SwiftUI
 
 /// No measurement yet: waves ripple out of an antenna, stars twinkle around, and a button starts
 /// the first measurement.
+///
+/// It is also what shows while the measurements are read for the first time, the waves alone: the
+/// words and the button keep their place, unseen, and come in only once it is known that there is
+/// none.
 struct WavesEmptyView: View {
+    /// The measurements are being read for the first time: whether there is any is not known yet.
+    var isReading: Bool = false
     var startMeasurement: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 22) {
             RippleIllustration()
                 .frame(width: 220, height: 220)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("Reading your measurements…"))
+                .accessibilityHidden(!isReading)
             VStack(spacing: 10) {
                 Text("No measurement yet")
                     .font(.system(.title2, design: .rounded, weight: .bold))
@@ -18,14 +27,20 @@ struct WavesEmptyView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 380)
             }
+            .opacity(isReading ? 0 : 1)
+            .accessibilityHidden(isReading)
             if let startMeasurement {
                 Button("Measure the waves", systemImage: "dot.radiowaves.left.and.right", action: startMeasurement)
                     .buttonStyle(.glassProminent)
                     .controlSize(.large)
+                    .opacity(isReading ? 0 : 1)
+                    .disabled(isReading)
+                    .accessibilityHidden(isReading)
             }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.smooth, value: isReading)
     }
 }
 

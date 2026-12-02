@@ -10,15 +10,21 @@ struct WavesFullScreenView: View {
     @State private var selection: UUID?
     @State private var isCreating: Bool = false
     @State private var pendingDeletion: WaveScan?
+    /// The read started when the view opened is over, whatever it gave.
+    @State private var isFirstReadOver: Bool = false
 
     var body: some View {
         let waves: WaveScanCenter = model.waves
         let blocker: WaveScanBlocker? = model.waveScanBlocker
+        // Nothing was ever read: whether there are measurements is not known yet.
+        let isReading: Bool = !waves.hasLoaded && !isFirstReadOver
         VStack(spacing: 0) {
             header(waves)
-            content(waves)
+            content(waves, isReading: isReading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        // The measurements just read take the place of the waves in a fade.
+        .animation(.smooth, value: isReading)
         .background {
             ImmersiveBackground(wallpaper: model.visuals.backgroundWallpaper, intensity: 0.5, isFaded: !model.isConnected)
                 .ignoresSafeArea()
@@ -45,6 +51,7 @@ struct WavesFullScreenView: View {
         }
         .task {
             await waves.refresh()
+            isFirstReadOver = true
             if selection == nil {
                 selection = waves.scans.first?.id
             }
@@ -124,7 +131,7 @@ struct WavesFullScreenView: View {
     }
 
     @ViewBuilder
-    private func content(_ waves: WaveScanCenter) -> some View {
+    private func content(_ waves: WaveScanCenter, isReading: Bool) -> some View {
         if waves.phase.run != nil {
             WaveScanProgressView(phase: waves.phase, isPeerMissing: waves.isPeerMissing, cancel: waves.cancel)
         } else if case let .failed(failure) = waves.phase {
@@ -148,11 +155,10 @@ struct WavesFullScreenView: View {
                 description: Text("Sign in to iCloud on your iPhone and your Mac with the same Apple Account to keep your measurements.")
             )
         } else if waves.scans.isEmpty {
-            if waves.isLoading, !waves.hasLoaded {
-                ProgressView()
-            } else {
-                WavesEmptyView { isCreating = true }
-            }
+            // The same view while reading (the waves alone) and once none was found: its words
+            // come in without anything moving.
+            WavesEmptyView(isReading: isReading) { isCreating = true }
+                .transition(.opacity)
         } else {
             VStack(spacing: 0) {
                 WaveScanStrip(scans: waves.scans, selection: $selection) { scan in
@@ -167,6 +173,7 @@ struct WavesFullScreenView: View {
                 }
             }
             .animation(.smooth, value: selection)
+            .transition(.opacity)
         }
     }
 }
